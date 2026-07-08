@@ -5,11 +5,14 @@ node_modules/
 .nuxt/
 .output/
 .data/
+.nitro/
+.cache/
 dist/
 
 # Env
 .env
-.env.*.local
+.env.*
+!.env.example
 
 # Prisma
 prisma/dev.db
@@ -19,10 +22,12 @@ prisma/dev.db-journal
 *.log
 npm-debug.log*
 pnpm-debug.log*
+logs/
 
 # Editor
 .idea/
 .vscode/
+.fleet/
 
 # OS
 .DS_Store
