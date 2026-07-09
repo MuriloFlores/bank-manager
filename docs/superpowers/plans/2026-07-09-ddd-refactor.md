@@ -36,11 +36,16 @@ Postgres real (via `docker-compose.yml`) para os testes de integração.
 - Repositórios recebem `tx` (cliente de transação Prisma) como parâmetro
   explícito — decisão aceita conscientemente, não é pra "corrigir" com
   `UnitOfWork`. (Spec, "Decisões".)
-- `TransferMethod` é Value Object (sem identidade), não método de
+- `Fee` (`server/domain/value_objects/fee.ts`) é Value Object (sem identidade), não método de
   `Transaction`. (Spec, "Decisões".)
 - Testes de concorrência exigem Postgres real rodando
   (`docker compose up -d`, ver `.env`/`.env.example`) — nunca mockar o
-  Prisma nesses testes.
+  Prisma nesses testes. **Pendência conhecida:** este ambiente ainda não
+  tem `.env` criado (`DATABASE_URL` ausente) — resolver antes da Task 7.
+- `vitest.config.ts` (alias `~`/`@` → `app/`) e `eslint` como
+  devDependency direta (antes só transitivo via `@nuxt/eslint`, nunca
+  hoisted pelo pnpm) foram adicionados durante a Task 2 — infraestrutura,
+  entregues direto, sem modo tutor.
 - Antes de qualquer commit: `pnpm lint && pnpm typecheck && pnpm test`
   (CLAUDE.md, "Antes de dar push").
 
@@ -52,8 +57,10 @@ Postgres real (via `docker-compose.yml`) para os testes de integração.
 server/
   domain/
     errors.ts                    → InsufficientFundsError (movido)
-    TransferMethod.ts             → Value Object: tipo + cálculo de taxa
-    TransferMethod.test.ts
+  domain/value_objects/
+    fee.ts                         → Value Object Fee(amountCents, type): calculateFee()
+                                      + Fee.rateFor(type) estático (ENTREGUE — Task 2)
+    fee.test.ts
     Account.ts                    → entidade: debit()/credit()
     Account.test.ts
     Transaction.ts                → entidade imutável
@@ -116,7 +123,17 @@ git commit -m "refactor(transactions): add domain/errors.ts (DDD migration)"
 
 ---
 
-### Task 2: `TransferMethod` (Value Object) **[MODO TUTOR]**
+### Task 2: `TransferMethod` (Value Object) **[MODO TUTOR]** — ✅ CONCLUÍDA (2026-07-09)
+
+> **Nota pós-execução:** o desenho abaixo previa `TransferMethod.for(type).calculateFee(amountCents)`.
+> Na execução, a pessoa usuária optou por um design diferente: `Fee`
+> (`server/domain/value_objects/fee.ts`), que recebe `amountCents` e `type`
+> juntos no construtor (`new Fee(amountCents, type).calculateFee()`), mais
+> um método estático `Fee.rateFor(type): number` pra consultar a regra sem
+> precisar de um valor fictício. Funcionalmente equivalente — as Tasks 4, 8
+> e 9 abaixo já foram atualizadas pra referenciar `Fee` em vez de
+> `TransferMethod`. O esqueleto original fica como registro histórico da
+> tutoria, não como algo a refazer.
 
 Substitui o `FEE_RULES`/`calculateFee` soltos de
 `transactionService.ts`. Não escreva a implementação pronta pra quem for
@@ -329,14 +346,14 @@ git commit -m "feat(transactions): add Account entity with debit/credit invarian
 - Test: `server/domain/Transaction.test.ts`
 
 **Interfaces:**
-- Consumes: `TransferMethod` (Task 2) — usa `.calculateFee()` pra
-  preencher `feeCents` na criação. `TransactionType` de
-  `~/generated/prisma/enums`.
+- Consumes: `Fee` (`server/domain/value_objects/fee.ts`, Task 2) — usa
+  `new Fee(amountCents, type).calculateFee()` pra preencher `feeCents` na
+  criação. `TransactionType` de `~/generated/prisma/enums`.
 - Produces: `Transaction` com campos somente-leitura `id`, `fromAccountId`,
   `toAccountId`, `type`, `amountCents`, `feeCents`, `createdAt`, e um
   factory `Transaction.create({ fromAccountId, toAccountId, amountCents,
-  type }): Transaction` que calcula `feeCents` internamente via
-  `TransferMethod`. `TransferMoney` (Task 9) e `PrismaTransactionRepository`
+  type }): Transaction` que calcula `feeCents` internamente via `Fee`.
+  `TransferMoney` (Task 9) e `PrismaTransactionRepository`
   (Task 7) dependem desse factory e desses nomes de campo.
 
 - [ ] **Step 1: Escrever os testes primeiro**
@@ -393,7 +410,7 @@ Esqueleto a apresentar:
 
 ```ts
 import type { TransactionType } from '~/generated/prisma/enums'
-import { TransferMethod } from './TransferMethod'
+import { Fee } from './value_objects/fee'
 
 interface CreateTransactionInput {
   fromAccountId: string
@@ -411,7 +428,7 @@ export class Transaction {
   }
 
   static create(input: CreateTransactionInput): Transaction {
-    // TODO: use TransferMethod.for(input.type).calculateFee(input.amountCents)
+    // TODO: use new Fee(input.amountCents, input.type).calculateFee()
     // pra achar feeCents
     // TODO: gere id (pense: crypto.randomUUID() serve aqui, ou o id
     // definitivo vem só depois de persistir no banco? veja a pergunta abaixo)
@@ -1004,7 +1021,7 @@ export class TransferMoney {
     amountCents: number,
     type: TransactionType,
   ): Promise<Transaction> {
-    // TODO: calcule a taxa (você já tem TransferMethod pra isso, ou deixe
+    // TODO: calcule a taxa (você já tem Fee pra isso, ou deixe
     // o Transaction.create calcular sozinho — decida com base no que fez
     // na Task 4)
 
@@ -1192,7 +1209,7 @@ git commit -m "refactor(transactions): remove legacy transactionService (superse
 Adicionar uma entrada nova (não editar as existentes) registrando: sessão
 de re-arquitetura DDD, motivação (usuário quer backend como diferencial
 técnico), decisões principais (lock pessimista + ordenação por id,
-`TransferMethod` como Value Object, `tx` vazando conscientemente nos
+`Fee` como Value Object, `tx` vazando conscientemente nos
 repositórios, `User` como entidade desde já), e que a Seção 4.2 da
 especificação foi fechada nesta sessão — sinalizar isso como "um dia"
 completo, conforme o CLAUDE.md pede.
