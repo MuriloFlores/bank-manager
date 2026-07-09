@@ -4,3 +4,10 @@ export class InsufficientFundsError extends Error {
     this.name = 'InsufficientFundsError'
   }
 }
+
+export class InvalidEmailError extends Error {
+  constructor(message = 'Email invalido') {
+    super(message)
+    this.name = 'InvalidEmailError'
+  }
+}
