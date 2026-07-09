@@ -46,6 +46,12 @@ Postgres real (via `docker-compose.yml`) para os testes de integração.
   devDependency direta (antes só transitivo via `@nuxt/eslint`, nunca
   hoisted pelo pnpm) foram adicionados durante a Task 2 — infraestrutura,
   entregues direto, sem modo tutor.
+- **A partir da Task 3:** sem TDD estrito. A pessoa usuária continua
+  escrevendo testes pra tudo em modo tutor, mas não precisa mais seguir a
+  sequência "escreve teste → roda e confirma que falha → implementa →
+  roda e confirma que passa" como passos separados — ela escreve teste e
+  implementação juntos e entrega pra revisão. Decisão do usuário
+  (2026-07-09): a cadência estava atrasando o trabalho.
 - Antes de qualquer commit: `pnpm lint && pnpm typecheck && pnpm test`
   (CLAUDE.md, "Antes de dar push").
 
