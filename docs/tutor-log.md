@@ -154,3 +154,132 @@ passando typecheck/lint; 3 testes unitários de `calculateFee` passando
 (nenhum teste de integração/concorrência ainda). Sessão encerrada com
 commits granulares (um arquivo por commit) e push para
 `https://github.com/MuriloFlores/bank-manager`.
+
+---
+
+## 2026-07-09 — Sessão 3: re-arquitetura DDD (Account/Transaction/User como entidades)
+
+**Fase:** Brainstorming (spec + plano) seguido de modo tutor ativo.
+
+**Motivação da sessão:** antes de escrever os testes de concorrência da
+Seção 4.2 (pendência da Sessão 2), o usuário decidiu reabrir a discussão
+de arquitetura deixada em aberto na Sessão 2. Motivo declarado: se
+identifica como fraco em frontend e quer que o backend seja o
+diferencial técnico do projeto — entidades de domínio ricas e testáveis,
+no padrão DDD comum em empresas de médio porte pra cima, em vez do
+Prisma como fonte direta do vocabulário de domínio.
+
+**Processo:** rodou o fluxo completo da skill `superpowers:brainstorming`
+— perguntas uma a uma, 3 approaches (reescrita DDD completa / camada de
+domínio leve + lock otimista / não mudar nada + documentar) com
+recomendação B, usuário escolheu A (reescrita completa). Spec escrito em
+`docs/superpowers/specs/2026-07-09-ddd-refactor-design.md`, plano em
+`docs/superpowers/plans/2026-07-09-ddd-refactor.md` (11 tasks, cada uma
+marcada **[ESTRUTURAL]** — pode ir com código pronto — ou **[MODO
+TUTOR]** — só esqueleto com TODOs, nunca implementação, por regra do
+`CLAUDE.md`). Os dois documentos foram commitados.
+
+**Decisões de arquitetura registradas no spec (não repetir a discussão,
+só linkar o documento se o assunto voltar):**
+- Lock **pessimista** (`SELECT ... FOR UPDATE` via `tx.$queryRaw`), não
+  otimista — decisão do usuário, mantém a mesma semântica de erro que já
+  existia (`InsufficientFundsError`), sem precisar decidir retry.
+- Ordenação determinística de lock por `id` (menor primeiro) no futuro
+  `TransferMoney`, pra evitar deadlock em transferências cruzadas
+  simultâneas (A→B e B→A ao mesmo tempo) — usuário chegou nessa resposta
+  sozinho quando perguntado sobre o cenário.
+- `tx` (cliente de transação Prisma) vazando como parâmetro explícito na
+  assinatura dos métodos de repositório — aceito conscientemente, não
+  "corrigir" com `UnitOfWork`. Projeto pequeno demais pra justificar.
+  Registrado no spec pra poder explicar a alternativa mais pura se
+  questionado depois.
+- `User` também é entidade de domínio desde já, mesmo sem os use cases de
+  auth implementados ainda (decisão explícita do usuário, por
+  consistência).
+
+**Mudança de processo registrada em memória** (não só neste log):
+usuário decidiu abandonar o TDD estrito (escrever teste → confirmar que
+falha → implementar → confirmar que passa como passos separados) — disse
+que a cadência estava atrasando o trabalho. Continua escrevendo testes
+para tudo em modo tutor, só sem a sequência red-green gated. O plano foi
+atualizado pra refletir isso.
+
+**Conceitos cobertos em modo tutor:**
+- **`Fee` (Value Object, `server/domain/value_objects/fee.ts`):**
+  usuário divergiu do desenho original do spec (`TransferMethod.for(type)`
+  reutilizável por tipo) e implementou `new Fee(amountCents, type)` —
+  tipo e valor juntos no construtor. Válido, plano foi atualizado pra
+  refletir essa escolha em vez de forçar o desenho original. Trade-off
+  discutido: `Fee` não consegue expressar "qual a taxa deste tipo" sem
+  um valor concreto — resolvido com `Fee.rateFor(type)` estático
+  adicional (usuário pediu a extensão, entendeu bem a diferença entre
+  método estático e de instância depois de perguntar).
+- **`Email` (Value Object):** normaliza pra lowercase antes de validar
+  (decisão do usuário, pensando no `@unique` do schema). Bug real pego
+  meio do caminho: mesmo padrão de "expect sem assertion completa" da
+  Sessão 2 (`expect(valor, mensagem)` sem `.toBe()`) — usuário já
+  reconheceu o padrão e corrigiu rápido quando apontado.
+- **`Password` (Value Object, Argon2id):** decisão importante do usuário
+  — `Password.hash(plain)` (assíncrono, cria) separado de
+  `Password.fromHash(hash)` (síncrono, reconstrói), pra não re-hashear um
+  hash já existente vindo do banco. Bug real pego: usou `argon2.argon2d`
+  em vez de `argon2.argon2id` (variante errada do algoritmo) — os testes
+  não pegaram sozinhos porque `argon2.verify()` detecta a variante
+  automaticamente a partir do hash salvo.
+- **`User` (entidade):** mesmo padrão create/reconstitute. Usuário
+  inicialmente moveu a geração do `id` pra dentro do constructor
+  (achando `create()` redundante) — foi levado a perceber que isso
+  quebra `reconstitute()` (que precisa do id que já existe no banco, não
+  um novo). Pediu explicitamente "modo solução completa" pra essa peça
+  (arquivo inteiro comentado explicando cada decisão) depois de entender
+  o motivo por trás de constructor privado + factories estáticas —
+  concedido conforme a válvula de escape do `CLAUDE.md`; modo tutor
+  retomado na peça seguinte (`Transaction`).
+- **`Transaction` (entidade, iniciada, não terminada):** usuário já
+  aplicou o padrão aprendido (constructor privado, `create()` gera
+  `id`/`createdAt`). Revisão parcial encontrou: (1) bug real —
+  `create()` passa `createdAt.toISOString()` (string) pro parâmetro
+  tipado `Date`; (2) `import { UUID }`/`import { TransactionType }`
+  deveriam ser `import type` (mesmo erro de lint do `user.ts` antigo);
+  (3) pergunta de design em aberto — `create()` recebe `fee: Fee` já
+  pronto como parâmetro, duplicando `amountCents`/`type` que já são
+  passados separadamente; (4) pergunta de design em aberto — guardar o
+  Value Object `Fee` inteiro no campo da entidade vs. calcular
+  `feeCents: number` uma vez em `create()` e guardar só o número
+  (schema Prisma só persiste `feeCents: Int`). Usuário ainda não
+  respondeu as duas perguntas de design quando a sessão foi encerrada.
+
+**Infraestrutura resolvida no caminho (sem modo tutor, conforme escopo do
+CLAUDE.md):**
+- `vitest.config.ts` criado — alias `~`/`@` → `app/` não existia fora do
+  runtime do Nuxt, `vitest` sozinho não resolvia `~/generated/prisma/*`.
+- `eslint` promovido a devDependency direta — só existia transitivo via
+  `@nuxt/eslint`, o hoisting estrito do pnpm nunca linkava o bin (`pnpm
+  lint` não rodava de jeito nenhum antes disso, pra ninguém).
+- `argon2` instalado + aprovado no `pnpm-workspace.yaml`
+  (`allowBuilds.argon2: true`) — binding nativo, precisa de build script.
+- **Pendência conhecida, não resolvida:** não existe `.env` neste
+  ambiente (`DATABASE_URL` ausente) — bloqueia qualquer teste que toque
+  Postgres real (inclusive o `transactionService.test.ts` legado). Vai
+  bloquear a Task 7 do plano (repositórios) se não for resolvido antes.
+
+**Estado técnico ao encerrar:**
+- Commitado: `domain/errors.ts`, `domain/value_objects/fee.ts` (+test),
+  `domain/value_objects/email.ts` (+test),
+  `domain/value_objects/password.ts` (+test), `domain/entities/user.ts`
+  (+test) — todos passando lint/typecheck/test.
+- **Não commitado (WIP, incompleto):** `domain/entities/transaction.ts`
+  (tem bug de tipo, não passa typecheck ainda) e
+  `domain/entities/transaction.test.ts`/`account.ts`/`account.test.ts`
+  (vazios).
+- Código legado (`server/services/transactionService.ts` e afins) ainda
+  existe intacto — só será removido na Task 11 do plano, depois que os
+  substitutos estiverem prontos.
+
+**Próximo passo sugerido:** retomar `Transaction` — resolver as 2
+perguntas de design em aberto (Fee construído dentro vs. fora de
+`create()`; guardar `Fee` vs. `feeCents: number`) antes de continuar, daí
+terminar `Transaction` e `Account` (Tasks 3-4 do plano
+`2026-07-09-ddd-refactor.md`), depois seguir pro plano a partir da Task 6
+(repositórios — lembrar de resolver o `.env`/`DATABASE_URL` antes da
+Task 7).
