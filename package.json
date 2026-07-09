@@ -15,14 +15,18 @@
   "dependencies": {
     "@nuxt/eslint": "1.16.0",
     "@nuxtjs/tailwindcss": "6.14.0",
+    "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
     "nuxt": "^4.4.8",
+    "pg": "^8.22.0",
     "vue": "^3.5.39",
     "vue-router": "^5.1.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@nuxt/test-utils": "^4.0.3",
+    "@types/node": "^26.1.0",
+    "@types/pg": "^8.20.0",
     "@vue/test-utils": "^2.4.11",
     "dotenv": "^17.4.2",
     "prisma": "^7.8.0",
