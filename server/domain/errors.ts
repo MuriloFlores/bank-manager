@@ -11,3 +11,17 @@ export class InvalidEmailError extends Error {
     this.name = 'InvalidEmailError'
   }
 }
+
+export class WeakPasswordError extends Error {
+  constructor(message = 'Senha fraca') {
+    super(message)
+    this.name = 'WeakPasswordError'
+  }
+}
+
+export class InvalidPasswordError extends Error {
+  constructor(message = 'Senha invalida') {
+    super(message)
+    this.name = 'InvalidPasswordError'
+  }
+}
