@@ -11,3 +11,46 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  email        String   @unique
+  passwordHash String
+  account      Account?
+
+  @@map("users")
+}
+
+model Account {
+  id           String        @id @default(uuid()) @db.Uuid
+  userId       String        @unique @db.Uuid
+  balanceCents Int           @default(0)
+  pixKey       String        @unique
+  user         User          @relation(fields: [userId], references: [id])
+  sentTxs      Transaction[] @relation("SentTransactions")
+  receivedTxs  Transaction[] @relation("ReceivedTransactions")
+
+  @@map("accounts")
+}
+
+enum TransactionType {
+  PIX
+  TED
+}
+
+model Transaction {
+  id            String          @id @default(uuid()) @db.Uuid
+  fromAccountId String          @db.Uuid
+  toAccountId   String          @db.Uuid
+  type          TransactionType
+  amountCents   Int
+  feeCents      Int             @default(0)
+  createdAt     DateTime        @default(now())
+  fromAccount   Account         @relation("SentTransactions", fields: [fromAccountId], references: [id])
+  toAccount     Account         @relation("ReceivedTransactions", fields: [toAccountId], references: [id])
+
+  @@index([fromAccountId, createdAt])
+  @@index([toAccountId, createdAt])
+  @@map("transactions")
+}
