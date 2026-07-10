@@ -6,7 +6,7 @@ const FEE_RULES: Record<TransactionType, { percentage: number }> = {
 }
 
 export class Fee {
-    private amountCents: number;
+    private readonly amountCents: number;
     private type: TransactionType;
 
     constructor(amountCents: number, type: TransactionType ) {
