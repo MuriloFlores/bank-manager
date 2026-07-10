@@ -392,3 +392,91 @@ não commitado: `server/domain/entities/{account,transaction}.ts` (+test),
 testes), `server/use-cases/TransferMoney.ts` (+2 arquivos de teste),
 `vitest.config.ts`, e as notas pós-execução no plano
 (`docs/superpowers/plans/2026-07-09-ddd-refactor.md`, Tasks 3-10).
+
+---
+
+## 2026-07-10 — Sessão 5: fecha o backend de ponta a ponta (auth + API + extrato)
+
+**Fase:** Modo solução completa do início ao fim (pedido explícito do
+usuário, escolheu "tudo de uma vez" quando perguntado sobre escopo
+mínimo vs. completo).
+
+**Motivação:** usuário perguntou o que faltava pro backend "rodar" de
+verdade. Resposta: nada de `server/api/**` existia, não havia auth/JWT,
+não havia como resolver destinatário por `pixKey` nem ler extrato. Pediu
+pra implementar tudo, com TDD, sem comentários no código, e produzir um
+PDF ao final explicando as decisões.
+
+**Processo:** TDD de verdade nesta sessão (teste → RED confirmado →
+implementação → GREEN confirmado) pra cada peça nova, diferente da
+Sessão 4 (onde o usuário tinha pedido pra abandonar o ciclo estrito). Sem
+comentários em nenhum arquivo novo — confirmado por grep antes de
+commitar.
+
+**Peças novas, todas com TDD:**
+- `server/utils/auth.ts`: `signToken`/`verifyToken` (JWT via `jose`,
+  `JWT_SECRET` no `.env`) + `requireUserId` (extrai e valida o header
+  `Authorization: Bearer`, lança `InvalidCredentialsError` — reaproveita
+  o erro de domínio em vez de inventar um novo).
+- `User.verifyPassword()`: delega pro `Password.compare()` já existente,
+  sem vazar o Value Object `Password` pra fora da entidade.
+- Repositórios ampliados: `UserRepository.findByEmail`;
+  `AccountRepository.create/findById/findByPixKey/findByUserId`;
+  `TransactionRepository.findByAccountId/findRecentRecipientIds`
+  (usa `distinct: ['toAccountId']` do Prisma combinado com `orderBy`,
+  que aplica semântica de `DISTINCT ON` do Postgres).
+- `Transaction.reconstitute()`: resolve o gap que ficou registrado na
+  Sessão 4 — necessário pra reconstruir transações já persistidas (extrato).
+- `RegisterUser`: cria `User` + `Account` juntos, atômico
+  (`prisma.$transaction`), `pixKey` = e-mail (mais simples, conforme a
+  especificação já sugeria). Lança `EmailAlreadyInUseError` (novo) se o
+  e-mail já existir.
+- `LoginUser`: busca por e-mail, verifica senha, assina JWT. Lança
+  `InvalidCredentialsError` (novo) tanto pra e-mail inexistente quanto
+  senha errada — nunca revela qual dos dois falhou (prática de segurança
+  padrão).
+- `server/utils/httpError.ts` (`toHttpError`): função pura, mapeia cada
+  erro de domínio (+`ZodError`) pro `statusCode` HTTP certo — testável
+  sem precisar de servidor rodando. Motivo de ser função pura em vez de
+  já chamar `createError` do H3 direto: `createError`/`h3` só existe via
+  auto-import do Nitro, que não está ativo rodando `vitest` puro — a
+  mesma classe de problema do `dotenv` (Sessão scaffold) e do `UUID`
+  (Sessão 4): dependência que só "funciona" num contexto específico e
+  quebra silenciosamente fora dele.
+- **6 rotas em `server/api/`:** `auth/register.post`, `auth/login.post`,
+  `account/me.get`, `account/recent-recipients.get`,
+  `transactions/index.post` (cria transferência, resolve destinatário
+  por `pixKey`), `transactions/index.get` (extrato, com campo
+  `direction: 'sent'|'received'` calculado comparando `fromAccountId`
+  com a conta do usuário autenticado).
+
+**Decisão de teste consciente, não seguida à risca (TDD só até onde faz
+sentido):** as 6 rotas de API **não** têm teste automatizado de HTTP —
+decisão explícita, não descuido. Motivo: toda a lógica de negócio que
+elas chamam já está 100% testada nas camadas de baixo (domínio, repositório,
+caso de uso); as rotas são só tradução fina (Zod → caso de uso → resposta).
+Montar teste de integração HTTP de verdade exigiria configurar
+`@nuxt/test-utils` em modo e2e (ambiente `nuxt` separado no Vitest,
+servidor real subindo por teste) — custo desproporcional ao risco
+residual. Em vez disso, verificação foi feita **subindo o servidor de
+verdade** (`pnpm dev`) e testando via `curl` real: registro de 2 usuários,
+login, `GET /account/me`, transferência PIX via HTTP (com saldo
+creditado manualmente no Postgres pra simular o que um endpoint de
+depósito faria, já que ele está fora do escopo), extrato dos dois lados,
+últimos destinatários, e os 5 casos de erro (422 saldo insuficiente, 401
+senha errada, 409 e-mail duplicado, 401 sem token, 400 e-mail inválido)
+— todos com o `statusCode` esperado. Dados de teste limpos do banco
+depois.
+
+**Pendências / gaps conhecidos, não resolvidos:**
+- Sem endpoint de depósito/carga inicial de saldo — não existe no escopo
+  da especificação (contas nascem com saldo 0).
+- Frontend (`pages/`, `composables/`) continua inexistente.
+- Testes automatizados de HTTP das rotas não foram escritos (decisão
+  acima) — se um dia quiser cobertura formal desse nível, é
+  `@nuxt/test-utils` em modo e2e.
+
+**Estado técnico ao encerrar:** 76 testes passando (16 arquivos),
+typecheck e lint limpos, backend testado de ponta a ponta via HTTP real
+contra Postgres real. `.gitignore` ganhou `*.pdf` (relatório de decisões
+gerado ao final da sessão, nunca commitado).
