@@ -46,3 +46,17 @@ export class AccountNotFoundError extends Error {
     this.name = 'AccountNotFoundError'
   }
 }
+
+export class EmailAlreadyInUseError extends Error {
+  constructor(message = 'Email já está em uso') {
+    super(message)
+    this.name = 'EmailAlreadyInUseError'
+  }
+}
+
+export class InvalidCredentialsError extends Error {
+  constructor(message = 'Email ou senha inválidos') {
+    super(message)
+    this.name = 'InvalidCredentialsError'
+  }
+}
