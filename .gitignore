@@ -36,3 +36,6 @@ logs/
 coverage/
 
 /app/generated/prisma
+
+# Relatórios gerados (nunca commitar)
+*.pdf
