@@ -25,3 +25,24 @@ export class InvalidPasswordError extends Error {
     this.name = 'InvalidPasswordError'
   }
 }
+
+export class InvalidAmountError extends Error {
+  constructor(message = 'O valor precisa ser maior que zero') {
+    super(message)
+    this.name = 'InvalidAmountError'
+  }
+}
+
+export class SameAccountTransferError extends Error {
+  constructor(message = 'Não é possível transferir para a mesma conta') {
+    super(message)
+    this.name = 'SameAccountTransferError'
+  }
+}
+
+export class AccountNotFoundError extends Error {
+  constructor(message = 'Conta não encontrada') {
+    super(message)
+    this.name = 'AccountNotFoundError'
+  }
+}
