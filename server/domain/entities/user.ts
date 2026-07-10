@@ -51,4 +51,8 @@ export class User {
   getPasswordHash(): string {
     return this.password.toString()
   }
+
+  verifyPassword(plain: string): Promise<boolean> {
+    return this.password.compare(plain)
+  }
 }
