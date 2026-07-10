@@ -25,4 +25,19 @@ describe('PrismaUserRepository', () => {
     const found = await repository.findById(randomUUID())
     expect(found).toBeNull()
   })
+
+  it('encontra o usuário pelo e-mail', async () => {
+    const email = `ana-${randomUUID()}@teste.com`
+    const user = await User.create('Ana', email, 'SenhaForte123!')
+    const saved = await repository.create(user)
+    createdId = saved.getId()
+
+    const found = await repository.findByEmail(email)
+    expect(found?.getId()).toBe(saved.getId())
+  })
+
+  it('retorna null quando o e-mail não existe', async () => {
+    const found = await repository.findByEmail(`inexistente-${randomUUID()}@teste.com`)
+    expect(found).toBeNull()
+  })
 })
