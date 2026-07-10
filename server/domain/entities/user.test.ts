@@ -30,4 +30,11 @@ describe('User', () => {
 
     expect(user.getPasswordHash() === recUser.getPasswordHash()).toBe(true)
   })
+
+  it('verifyPassword() retorna true para a senha correta e false para a errada', async () => {
+    const user = await User.create('Ana', 'ana@teste.com', 'SenhaForte123.')
+
+    expect(await user.verifyPassword('SenhaForte123.')).toBe(true)
+    expect(await user.verifyPassword('SenhaErrada123.')).toBe(false)
+  })
 })
