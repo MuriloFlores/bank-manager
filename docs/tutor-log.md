@@ -283,3 +283,112 @@ terminar `Transaction` e `Account` (Tasks 3-4 do plano
 `2026-07-09-ddd-refactor.md`), depois seguir pro plano a partir da Task 6
 (repositórios — lembrar de resolver o `.env`/`DATABASE_URL` antes da
 Task 7).
+
+---
+
+## 2026-07-09 — Sessão 4: fecha o refactor DDD (Tasks 3-10 do plano) — Seção 4.2 fechada
+
+**Fase:** Modo tutor ativo no início, modo solução completa a partir da
+metade da sessão (pedido explícito do usuário, cansaço — válvula de
+escape do `CLAUDE.md`, várias tasks seguidas).
+
+**Retomada:** sessão começou com `/superpowers:brainstorming` pedindo pra
+conferir os docs e continuar de onde parou. Conferência revelou o estado
+real: Tasks 1/2/5 commitadas, Task 4 (`Transaction`) em WIP com 3
+problemas (lint de variável morta, `createdAt` tipado `string` mas testado
+como `Date`, e um achado novo — tipo `UUID` do `node:crypto` colidindo com
+as interfaces de repositório e os testes do próprio plano, que já
+assumiam `string`). Task 3 (`Account`) nem tinha começado.
+
+**Conceitos cobertos em modo tutor (antes da virada pra solução completa):**
+- **`UUID` vs. `string` nos ids das entidades:** usuário perguntou se
+  existe validação de UUID de verdade, tipo `uuid.Parse` do Go. Resposta:
+  sim, mas não é o tipo `UUID` do TypeScript (que só verifica formato em
+  compile-time, apagado no runtime) — é validação de verdade via
+  `z.string().uuid()` do Zod, e só faz sentido na borda da API pra entrada
+  não-confiável. Como os ids das entidades vêm de `crypto.randomUUID()`
+  (auto-gerado) ou de uma coluna `@db.Uuid` (já validada pelo Postgres),
+  não precisam de validação de novo — decisão: `string` simples em toda
+  parte, `UUID` some das entidades.
+- **Pergunta lateral:** motivo da reescrita do compilador do TypeScript em
+  Go (projeto "tsgo") — esclarecido que é só performance de compilação,
+  não dá ao TypeScript verificação de tipo em runtime (tipos continuam
+  apagados no JS gerado, independente da linguagem do compilador).
+- **Fee dentro/fora do `create()` de `Transaction`, guardar `Fee` vs.
+  `feeCents`:** usuário decidiu calcular dentro, guardar só o número —
+  bate com o que o schema Prisma persiste.
+- **`createdAt` como `Date`:** usuário concluiu sozinho que `string`
+  travaria operações futuras (comparação, aritmética de data).
+- **Padrão de exposição de campos:** `Transaction`/`Account` usam campos
+  `readonly` públicos (ou getter só onde precisa mutar, caso do
+  `balanceCents`), não o padrão `getId()`/`getEmail()` do `User` — resolve
+  inconsistência a favor do que os testes do plano já assumiam
+  (`tx.feeCents`, não `tx.getFeeCents()`).
+- **Incidente:** ao aplicar essas decisões, a IA substituiu a
+  implementação já funcional do usuário por um esqueleto de TODOs (modo
+  tutor padrão), mas nesse caso específico o usuário só tinha *respondido
+  perguntas de design*, não pedido código — reação justificadamente
+  irritada. Corrigido entregando a implementação completa da vez (válvula
+  de escape), com o aprendizado registrado: aplicar decisões já tomadas
+  direto no código existente da pessoa, não sempre regenerar como
+  esqueleto vazio.
+
+**A partir daqui, modo solução completa (pedido explícito, cansaço):**
+- `Transaction`: validações novas não previstas no plano original —
+  `InvalidAmountError` (`amountCents <= 0`) e `SameAccountTransferError`
+  (`fromAccountId === toAccountId`), ambas em `domain/errors.ts`, mesmo
+  padrão de classe-por-caso.
+- `Account` (Task 3): implementada — `debit()`/`credit()` com
+  `InvalidAmountError` + `InsufficientFundsError`, saldo em campo privado
+  `_balanceCents` + getter (explicado o motivo: `private` do TS some no
+  runtime, e campo + getter não podem ter o mesmo nome — daí o `_`).
+  Depois ampliada a pedido do usuário com `userId`/`pixKey` (não previstos
+  no desenho original da Task 3) — usuário corretamente apontou que
+  excluir esses campos "porque a Task 3 não pediu" era rigidez
+  desnecessária, já que o projeto claramente vai precisar deles (contas
+  pertencem a usuários, transferências usam `pixKey`).
+- **Tasks 6-10 inteiras** entregues em modo solução completa a pedido
+  explícito: interfaces de repositório, `PrismaAccountRepository` (lock
+  pessimista via `tx.$queryRaw` com `SELECT ... FOR UPDATE`),
+  `PrismaTransactionRepository`, `PrismaUserRepository`, `TransferMoney`
+  (use case — ordena lock por id, identifica origem/destino depois de
+  carregar, deixa `InsufficientFundsError` propagar pro `$transaction`
+  reverter sozinho), e os **3 testes de concorrência da Seção 4.2**
+  (depósitos concorrentes, depósito+saque concorrentes, dois saques
+  disputando saldo — só um vence).
+- **Bug pego em teste, não em código:** o teste de caminho feliz de TED
+  (copiado do próprio plano) esperava saldo final negativo
+  (`1000 - 1000 - 15`) — o `Account.debit()` corretamente recusou. Não é
+  bug da implementação, é bug do teste original do plano — corrigido
+  partindo de saldo 2000.
+- **Infra resolvida no caminho, sem modo tutor:** `vitest.config.ts` não
+  carregava `.env` (`DATABASE_URL` nunca chegava em `process.env` fora do
+  contexto do Nuxt) — corrigido com `import 'dotenv/config'`. Essa era a
+  pendência conhecida da Sessão 3 que bloqueava Task 7 em diante.
+
+**Resultado ao encerrar:** 40 testes passando (12 arquivos), typecheck e
+lint limpos, todos contra Postgres real via docker-compose. **A Seção 4.2
+da especificação está fechada** — "um dia" completo, conforme o
+`CLAUDE.md` pede pra sinalizar.
+
+**Pendências / próximo passo sugerido:**
+- Task 11 do plano (remover `server/services/transactionService.ts` e
+  afins, código legado já substituído) — não foi feita nesta sessão, não
+  foi pedida. Mecânica, `[ESTRUTURAL]`, pode ser feita rápido quando
+  quiser.
+- Gap conhecido: `Transaction` não tem `reconstitute()` — vai faltar
+  quando o extrato/histórico (leitura de transações já existentes) for
+  implementado. Fora do escopo da Seção 4.
+- `server/api/transactions/**` (handler HTTP) e autenticação continuam
+  fora do escopo desta refatoração, como o spec original já previa.
+- Nada desta sessão foi commitado ainda — usuário pediu pra revisar antes
+  de commitar.
+
+**Estado técnico:** ver `git status` — tudo abaixo é novo ou modificado,
+não commitado: `server/domain/entities/{account,transaction}.ts` (+test),
+`server/domain/entities/user.ts` (UUID→string), `server/domain/errors.ts`
+(+`InvalidAmountError`, `SameAccountTransferError`,
+`AccountNotFoundError`), `server/repositories/**` (novo, 6 arquivos + 3
+testes), `server/use-cases/TransferMoney.ts` (+2 arquivos de teste),
+`vitest.config.ts`, e as notas pós-execução no plano
+(`docs/superpowers/plans/2026-07-09-ddd-refactor.md`, Tasks 3-10).
