@@ -227,73 +227,43 @@ git commit -m "feat(transactions): add TransferMethod value object"
 
 ---
 
-### Task 3: `Account` (entidade, aggregate root) **[MODO TUTOR]**
+### Task 3: `Account` (entidade, aggregate root) **[MODO TUTOR]** — ✅ CONCLUÍDA (2026-07-09)
+
+> **Nota pós-execução:** arquivo real em
+> `server/domain/entities/account.ts` (mesmo ajuste de pasta/caixa que
+> `Transaction`/`User`). `balanceCents` é campo privado (`_balanceCents`)
+> com `get balanceCents()`, não `readonly` público — precisa mutar via
+> `debit()`/`credit()`, diferente de `Transaction` (imutável). `id` é
+> `readonly` público simples.
+>
+> **Validação adicionada, não prevista no desenho original:**
+> `debit()`/`credit()` lançam `InvalidAmountError` (novo em
+> `server/domain/errors.ts`, Task 4) para `amountCents <= 0` — mesmo
+> raciocínio da validação equivalente em `Transaction.create()`.
 
 O coração da migração — é aqui que a regra de saldo suficiente migra do
 `WHERE` do `updateMany` pra dentro da entidade.
 
 **Files:**
-- Create: `server/domain/Account.ts`
-- Test: `server/domain/Account.test.ts`
+- Create: `server/domain/entities/account.ts`
+- Test: `server/domain/entities/account.test.ts`
 
 **Interfaces:**
-- Consumes: `InsufficientFundsError` de `./errors` (Task 1).
-- Produces: `Account` — precisa expor um jeito de reconstruir a partir de
-  dados persistidos (ex: `new Account({ id, balanceCents })` ou
-  `Account.reconstitute(...)` — decida com a pessoa usuária, mas o
-  resultado tem que ter `.id: string`, `.balanceCents: number` (getter) e
-  os métodos `.debit(amountCents: number): void` e
-  `.credit(amountCents: number): void`. `PrismaAccountRepository` (Task 6)
-  e `TransferMoney` (Task 9) dependem dessa forma exata.
+- Consumes: `InsufficientFundsError`, `InvalidAmountError` de `../errors`
+  (Task 1/4).
+- Produces: `Account` — construtor público `new Account({ id: string,
+  balanceCents: number })`, getter `.balanceCents: number`, campo
+  `.id: string` (readonly), métodos `.debit(amountCents: number): void` e
+  `.credit(amountCents: number): void` (ambos validam `amountCents > 0`).
+  `PrismaAccountRepository` (Task 7) e `TransferMoney` (Task 9) dependem
+  dessa forma exata.
 
-- [ ] **Step 1: Escrever os testes primeiro**
+- [x] **Resultado real:**
 
-```ts
-import { describe, expect, it } from 'vitest'
-import { Account } from './Account'
-import { InsufficientFundsError } from './errors'
-
-describe('Account', () => {
-  it('debita o valor quando há saldo suficiente', () => {
-    const account = new Account({ id: 'acc-1', balanceCents: 1000 })
-    account.debit(300)
-    expect(account.balanceCents).toBe(700)
-  })
-
-  it('lança InsufficientFundsError quando o saldo é insuficiente', () => {
-    const account = new Account({ id: 'acc-1', balanceCents: 100 })
-    expect(() => account.debit(300)).toThrow(InsufficientFundsError)
-  })
-
-  it('não altera o saldo quando o débito falha', () => {
-    const account = new Account({ id: 'acc-1', balanceCents: 100 })
-    try {
-      account.debit(300)
-    } catch {
-      // esperado
-    }
-    expect(account.balanceCents).toBe(100)
-  })
-
-  it('credita o valor somando ao saldo existente', () => {
-    const account = new Account({ id: 'acc-1', balanceCents: 1000 })
-    account.credit(500)
-    expect(account.balanceCents).toBe(1500)
-  })
-})
-```
-
-- [ ] **Step 2: Rodar os testes e confirmar que falham**
-
-Run: `pnpm vitest run server/domain/Account.test.ts`
-Expected: FAIL — `Cannot find module './Account'`
-
-- [ ] **Step 3: [MODO TUTOR] Guiar a implementação**
-
-Esqueleto a apresentar:
+`server/domain/entities/account.ts`:
 
 ```ts
-import { InsufficientFundsError } from './errors'
+import { InsufficientFundsError, InvalidAmountError } from '../errors'
 
 interface AccountProps {
   id: string
@@ -301,165 +271,171 @@ interface AccountProps {
 }
 
 export class Account {
-  // TODO: guarde `id` e `balanceCents` como campos privados
+  readonly id: string
+  private _balanceCents: number
 
   constructor(props: AccountProps) {
-    // TODO
+    this.id = props.id
+    this._balanceCents = props.balanceCents
   }
 
   get balanceCents(): number {
-    // TODO
-  }
-
-  get id(): string {
-    // TODO
+    return this._balanceCents
   }
 
   debit(amountCents: number): void {
-    // TODO: se this.balanceCents < amountCents, throw new InsufficientFundsError()
-    // TODO: senão, decrementa o saldo interno
+    if (amountCents <= 0) {
+      throw new InvalidAmountError()
+    }
+    if (this._balanceCents < amountCents) {
+      throw new InsufficientFundsError()
+    }
+    this._balanceCents -= amountCents
   }
 
   credit(amountCents: number): void {
-    // TODO: incrementa o saldo interno
+    if (amountCents <= 0) {
+      throw new InvalidAmountError()
+    }
+    this._balanceCents += amountCents
   }
 }
 ```
 
-Pergunta socrática: "essa entidade sabe alguma coisa sobre Prisma, sobre
-transação de banco, ou sobre outra `Account`? Se soubesse, o que isso
-quebraria na hora de testar ela sem banco, como você acabou de fazer?"
+`server/domain/entities/account.test.ts`: 6 casos (debita com saldo
+suficiente, lança `InsufficientFundsError` sem saldo, saldo não muda
+quando o débito falha, credita somando, `InvalidAmountError` pra débito
+≤ 0, `InvalidAmountError` pra crédito ≤ 0) — todos passando.
 
-- [ ] **Step 4: Rodar os testes e confirmar que passam**
-
-Run: `pnpm vitest run server/domain/Account.test.ts`
-Expected: PASS (4 testes)
-
-- [ ] **Step 5: Lint + typecheck + commit**
-
-```bash
-pnpm lint && pnpm typecheck
-git add server/domain/Account.ts server/domain/Account.test.ts
-git commit -m "feat(transactions): add Account entity with debit/credit invariants"
-```
+Resposta à pergunta socrática original ("essa entidade sabe algo sobre
+Prisma/transação de banco/outra Account?"): não — `Account` não importa
+nada de `~/generated/prisma` nem de infraestrutura, só `../errors`. É por
+isso que os testes acima rodam sem Postgres.
 
 ---
 
-### Task 4: `Transaction` (entidade imutável) **[MODO TUTOR]**
+### Task 4: `Transaction` (entidade imutável) **[MODO TUTOR]** — ✅ CONCLUÍDA (2026-07-09)
+
+> **Nota pós-execução:** arquivo real em
+> `server/domain/entities/transaction.ts` (minúsculo, dentro de `entities/`
+> — não `domain/Transaction.ts` como o desenho original previa; mesmo
+> ajuste orgânico que já tinha acontecido com `Fee`/`User`).
+>
+> Divergências do desenho original, todas decididas com a pessoa usuária:
+> - `Transaction.create()` usa **argumentos posicionais**
+>   (`fromAccountId, toAccountId, type, amountCents`), não um objeto
+>   `{ fromAccountId, toAccountId, amountCents, type }`. Todos os exemplos
+>   abaixo (Tasks 8, 9, 10) foram atualizados pra essa forma.
+> - Campos expostos como `readonly` **públicos** (`tx.feeCents` acessa
+>   direto), não getters como no `User` — resolve a inconsistência entre
+>   as duas entidades a favor do que os testes já assumiam.
+> - `id`/`fromAccountId`/`toAccountId` são `string` simples, não o tipo
+>   `UUID` do `node:crypto` (decisão registrada abaixo, ver "Decisões
+>   pós-execução").
+> - `createdAt` é `Date` de verdade (não `string`/`.toISOString()`).
+> - **Validações adicionadas dentro de `create()`, não previstas no
+>   desenho original:** `amountCents <= 0` lança `InvalidAmountError`;
+>   `fromAccountId === toAccountId` lança `SameAccountTransferError`.
+>   Ambas novas em `server/domain/errors.ts`, mesmo padrão de
+>   `InsufficientFundsError` (uma classe por caso, `extends Error`).
+> - **Gap conhecido, não resolvido:** sem `reconstitute()` — só serve pra
+>   criar transação nova. Vai faltar quando o extrato/histórico for
+>   implementado (fora do escopo desta seção).
+>
+> **Decisões pós-execução (não estavam no spec original):**
+> - `UUID` do `node:crypto` só verifica formato em compile-time, não
+>   valida em runtime — decisão: `string` simples nas entidades. Validação
+>   de UUID de verdade (se algum dia for necessária) usa `z.string().uuid()`
+>   do Zod, na borda da API, não dentro do domínio — mesma lógica de "valide
+>   entrada não-confiável na borda" já registrada no spec (Sessão 2, DDD vs.
+>   Clean Architecture).
 
 **Files:**
-- Create: `server/domain/Transaction.ts`
-- Test: `server/domain/Transaction.test.ts`
+- Create: `server/domain/entities/transaction.ts`
+- Test: `server/domain/entities/transaction.test.ts`
 
 **Interfaces:**
 - Consumes: `Fee` (`server/domain/value_objects/fee.ts`, Task 2) — usa
   `new Fee(amountCents, type).calculateFee()` pra preencher `feeCents` na
   criação. `TransactionType` de `~/generated/prisma/enums`.
-- Produces: `Transaction` com campos somente-leitura `id`, `fromAccountId`,
-  `toAccountId`, `type`, `amountCents`, `feeCents`, `createdAt`, e um
-  factory `Transaction.create({ fromAccountId, toAccountId, amountCents,
-  type }): Transaction` que calcula `feeCents` internamente via `Fee`.
-  `TransferMoney` (Task 9) e `PrismaTransactionRepository`
-  (Task 7) dependem desse factory e desses nomes de campo.
+  `InvalidAmountError`/`SameAccountTransferError` de `../errors` (Task 1).
+- Produces: `Transaction` com campos `readonly` públicos `id`,
+  `fromAccountId`, `toAccountId`, `type`, `amountCents`, `feeCents`,
+  `createdAt`, e um factory `Transaction.create(fromAccountId: string,
+  toAccountId: string, type: TransactionType, amountCents: number):
+  Transaction` (argumentos posicionais) que calcula `feeCents`
+  internamente via `Fee` e valida `amountCents > 0` e
+  `fromAccountId !== toAccountId`. `TransferMoney` (Task 9) e
+  `PrismaTransactionRepository` (Task 8) dependem desse factory, dessa
+  ordem de argumentos e desses nomes de campo.
 
-- [ ] **Step 1: Escrever os testes primeiro**
+- [x] **Resultado real (substitui Steps 1-5 originais):**
 
-```ts
-import { describe, expect, it } from 'vitest'
-import { Transaction } from './Transaction'
-
-describe('Transaction', () => {
-  it('cria uma transação PIX sem taxa', () => {
-    const tx = Transaction.create({
-      fromAccountId: 'acc-1',
-      toAccountId: 'acc-2',
-      amountCents: 1000,
-      type: 'PIX',
-    })
-    expect(tx.amountCents).toBe(1000)
-    expect(tx.feeCents).toBe(0)
-    expect(tx.fromAccountId).toBe('acc-1')
-    expect(tx.toAccountId).toBe('acc-2')
-  })
-
-  it('cria uma transação TED com 1.5% de taxa', () => {
-    const tx = Transaction.create({
-      fromAccountId: 'acc-1',
-      toAccountId: 'acc-2',
-      amountCents: 1000,
-      type: 'TED',
-    })
-    expect(tx.feeCents).toBe(15)
-  })
-
-  it('gera um id e um createdAt automaticamente', () => {
-    const tx = Transaction.create({
-      fromAccountId: 'acc-1',
-      toAccountId: 'acc-2',
-      amountCents: 1000,
-      type: 'PIX',
-    })
-    expect(tx.id).toBeTruthy()
-    expect(tx.createdAt).toBeInstanceOf(Date)
-  })
-})
-```
-
-- [ ] **Step 2: Rodar os testes e confirmar que falham**
-
-Run: `pnpm vitest run server/domain/Transaction.test.ts`
-Expected: FAIL — `Cannot find module './Transaction'`
-
-- [ ] **Step 3: [MODO TUTOR] Guiar a implementação**
-
-Esqueleto a apresentar:
+`server/domain/entities/transaction.ts`:
 
 ```ts
 import type { TransactionType } from '~/generated/prisma/enums'
-import { Fee } from './value_objects/fee'
-
-interface CreateTransactionInput {
-  fromAccountId: string
-  toAccountId: string
-  amountCents: number
-  type: TransactionType
-}
+import { Fee } from '../value_objects/fee'
+import { InvalidAmountError, SameAccountTransferError } from '../errors'
 
 export class Transaction {
-  // TODO: campos somente-leitura: id, fromAccountId, toAccountId, type,
-  // amountCents, feeCents, createdAt
+  readonly id: string
+  readonly fromAccountId: string
+  readonly toAccountId: string
+  readonly type: TransactionType
+  readonly amountCents: number
+  readonly feeCents: number
+  readonly createdAt: Date
 
-  private constructor(/* TODO */) {
-    // TODO
+  private constructor(
+    id: string,
+    fromAccountId: string,
+    toAccountId: string,
+    type: TransactionType,
+    amountCents: number,
+    feeCents: number,
+    createdAt: Date,
+  ) {
+    this.id = id
+    this.fromAccountId = fromAccountId
+    this.toAccountId = toAccountId
+    this.type = type
+    this.amountCents = amountCents
+    this.feeCents = feeCents
+    this.createdAt = createdAt
   }
 
-  static create(input: CreateTransactionInput): Transaction {
-    // TODO: use new Fee(input.amountCents, input.type).calculateFee()
-    // pra achar feeCents
-    // TODO: gere id (pense: crypto.randomUUID() serve aqui, ou o id
-    // definitivo vem só depois de persistir no banco? veja a pergunta abaixo)
+  static create(fromAccountId: string, toAccountId: string, type: TransactionType, amountCents: number): Transaction {
+    if (amountCents <= 0) {
+      throw new InvalidAmountError()
+    }
+    if (fromAccountId === toAccountId) {
+      throw new SameAccountTransferError()
+    }
+
+    const id = crypto.randomUUID()
+    const feeCents = new Fee(amountCents, type).calculateFee()
+    const createdAt = new Date()
+
+    return new Transaction(id, fromAccountId, toAccountId, type, amountCents, feeCents, createdAt)
   }
 }
 ```
 
-Pergunta socrática antes de aceitar: "essa `Transaction` criada em memória
-já tem o `id` definitivo que vai pro banco, ou o `id` real só existe depois
-que o repositório persiste? Se forem diferentes, o que muda em quem chama
-`Transaction.create()` dentro do use case?" — não force uma resposta única
-aqui, mas garanta que a pessoa perceba a implicação antes de escolher.
+`server/domain/entities/transaction.test.ts`: 6 casos (PIX sem taxa, TED
+com taxa, id/createdAt gerados, `InvalidAmountError` para valor ≤ 0,
+`SameAccountTransferError` para `fromAccountId === toAccountId`) — todos
+passando.
 
-- [ ] **Step 4: Rodar os testes e confirmar que passam**
+Commit: `wip(transactions): Transaction entity in progress, Account not
+started` (`58b913f`) tem uma versão anterior, incompleta, desta entidade —
+**superado** pelo commit desta sessão que inclui a versão acima.
 
-Run: `pnpm vitest run server/domain/Transaction.test.ts`
-Expected: PASS (3 testes)
-
-- [ ] **Step 5: Lint + typecheck + commit**
-
-```bash
-pnpm lint && pnpm typecheck
-git add server/domain/Transaction.ts server/domain/Transaction.test.ts
-git commit -m "feat(transactions): add Transaction entity"
-```
+Resposta à pergunta socrática original (id em memória vs. id do banco): a
+entidade gera seu próprio `id` via `crypto.randomUUID()` em `create()` —
+não espera o Postgres gerar. Consequência pra Task 8
+(`PrismaTransactionRepository`): o repositório insere exatamente o `id`
+que a entidade já tem, não deixa o banco gerar um novo.
 
 ---
 
@@ -551,7 +527,13 @@ git commit -m "feat(auth): add User entity with email invariant"
 
 ---
 
-### Task 6: Interfaces de repositório **[ESTRUTURAL]**
+### Task 6: Interfaces de repositório **[ESTRUTURAL]** — ✅ CONCLUÍDA (2026-07-09)
+
+> **Nota pós-execução:** implementado exatamente como desenhado, só com os
+> imports apontando pra `../domain/entities/{account,transaction,user}`
+> (caixa baixa, dentro de `entities/`) em vez de `../domain/{Account,...}`.
+> Arquivos reais: `server/repositories/{AccountRepository,
+> TransactionRepository,UserRepository}.ts`.
 
 Puramente estrutural — assinaturas de método, sem lógica nenhuma. Pode ser
 entregue com código completo direto (equivalente a schema Prisma
@@ -620,7 +602,16 @@ git commit -m "feat(transactions): add repository interfaces"
 
 ---
 
-### Task 7: `PrismaAccountRepository` — lock pessimista **[MODO TUTOR]**
+### Task 7: `PrismaAccountRepository` — lock pessimista **[MODO TUTOR]** — ✅ CONCLUÍDA (2026-07-09)
+
+> **Nota pós-execução:** entregue em modo solução completa a pedido
+> explícito do usuário (cansaço, válvula de escape do CLAUDE.md), junto
+> com as Tasks 8-10. `Account` ganhou `userId`/`pixKey` (não previstos no
+> desenho original da Task 3) — `findByIdForUpdate` reconstrói os 4 campos
+> a partir do `SELECT ... FOR UPDATE`, não só `id`/`balanceCents`. Erro de
+> "conta não encontrada" virou `AccountNotFoundError` (novo em
+> `domain/errors.ts`), não estava no desenho original. Testado contra
+> Postgres real, passando.
 
 A peça tecnicamente mais delicada do plano: o `SELECT ... FOR UPDATE` via
 raw query. Guie com cuidado extra aqui — é onde um erro é mais caro.
@@ -744,7 +735,14 @@ git commit -m "feat(transactions): add PrismaAccountRepository with pessimistic 
 
 ---
 
-### Task 8: `PrismaTransactionRepository` e `PrismaUserRepository` **[MODO TUTOR]**
+### Task 8: `PrismaTransactionRepository` e `PrismaUserRepository` **[MODO TUTOR]** — ✅ CONCLUÍDA (2026-07-09)
+
+> **Nota pós-execução:** entregue em modo solução completa (mesmo pedido
+> da Task 7). `PrismaTransactionRepository.create()` insere exatamente o
+> `id` que a entidade já gerou (resposta à pergunta em aberto da Task 4) —
+> não deixa o Postgres gerar um novo nem reconstrói a partir da linha
+> gravada, só retorna a mesma instância recebida. Testado contra Postgres
+> real, passando.
 
 Mais simples que a Task 7 — sem lock, só `create`/`findById`. Ainda assim
 modo tutor por regra do CLAUDE.md (é persistência de dado de domínio), mas
@@ -799,7 +797,7 @@ describe('PrismaTransactionRepository', () => {
   })
 
   it('persiste uma transação e a retorna com o id definitivo do banco', async () => {
-    const transaction = Transaction.create({ fromAccountId, toAccountId, amountCents: 1000, type: 'PIX' })
+    const transaction = Transaction.create(fromAccountId, toAccountId, 'PIX', 1000)
     const saved = await prisma.$transaction((tx) => repository.create(transaction, tx))
     const found = await prisma.transaction.findUniqueOrThrow({ where: { id: saved.id } })
     expect(found.amountCents).toBe(1000)
@@ -907,7 +905,22 @@ git commit -m "feat(transactions): add PrismaTransactionRepository and PrismaUse
 
 ---
 
-### Task 9: `TransferMoney` (use case) **[MODO TUTOR]**
+### Task 9: `TransferMoney` (use case) **[MODO TUTOR]** — ✅ CONCLUÍDA (2026-07-09)
+
+> **Nota pós-execução:** entregue em modo solução completa (mesmo pedido
+> das Tasks 7-8). Resposta às 2 perguntas socráticas originais: (1) ordem
+> de lock guardada em `firstLockId`/`secondLockId`, separada de
+> `fromAccount`/`toAccount` (identificados depois de carregar, comparando
+> `.id`) — não se confundem porque nunca dividem a mesma variável; (2) o
+> `InsufficientFundsError` de `debit()` rejeita a Promise do callback do
+> `$transaction`, que reverte tudo sozinho — nenhum `try/catch` extra
+> precisou ser escrito. `Transaction.create()` é chamado **antes** de
+> abrir o lock (calcula `feeCents`, necessário pra saber quanto debitar).
+> Bug encontrado no teste de caminho feliz do próprio plano (não na
+> implementação): o caso de taxa TED esperava saldo final negativo
+> (`1000 - 1000 - 15`) — corrigido pra partir de saldo 2000. Testado
+> contra Postgres real, passando (3 testes: PIX, TED com taxa,
+> `InsufficientFundsError` sem alterar saldo).
 
 A peça central — ordena o lock por id, chama as entidades, persiste. Esta
 é a tarefa mais sensível do plano inteiro; não pule as perguntas
@@ -1084,7 +1097,25 @@ git commit -m "feat(transactions): add TransferMoney use case with deterministic
 
 ---
 
-### Task 10: Testes de concorrência — Seção 4.2 da especificação **[MODO TUTOR]**
+### Task 10: Testes de concorrência — Seção 4.2 da especificação **[MODO TUTOR]** — ✅ CONCLUÍDA (2026-07-09)
+
+> **Nota pós-execução:** entregue em modo solução completa (mesmo pedido
+> das Tasks 7-9) — a Seção 4.2 está **fechada**, os 3 testes passam contra
+> o Postgres real do docker-compose, provando que o lock pessimista
+> (`SELECT ... FOR UPDATE`) resolve lost update sem precisar reler saldo
+> em JS. "Depósito"/"saque" foram modelados como transferências entre uma
+> conta `source` e uma conta `dest` (não existe operação de depósito/saque
+> isolada — só `TransferMoney.execute`), com `source` pré-financiada o
+> suficiente pra cobrir os débitos de cada teste. O 4º caso sugerido na
+> pergunta socrática original (provar a ordenação de lock entre duas
+> contas diferentes, deadlock cruzado) **não foi escrito** — fica pra
+> quando a API existir, como a pergunta já antecipava.
+>
+> Infra resolvida no caminho, sem modo tutor: `vitest.config.ts` não
+> carregava `.env` (`DATABASE_URL` nunca chegava no `process.env` fora do
+> contexto do Nuxt) — corrigido com `import 'dotenv/config'`. Isso também
+> destravou a pendência conhecida da Sessão 3 que bloqueava toda a Task 7
+> em diante.
 
 Os 3 testes que motivaram a sessão inteira. Contra `TransferMoney.execute`
 direto (decisão já tomada nesta sessão: sem API HTTP ainda).
@@ -1242,6 +1273,6 @@ toAccountId: string, amountCents: number, type: TransactionType):
 Promise<Transaction>` é usado de forma idêntica nas Tasks 9 e 10.
 `AccountRepository.findByIdForUpdate(id, tx)`/`.save(account, tx)`
 definidos na Task 6 são exatamente os métodos implementados na Task 7 e
-chamados na Task 9. `Transaction.create({ fromAccountId, toAccountId,
-amountCents, type })` definido na Task 4 é usado com os mesmos nomes de
-campo nas Tasks 8, 9 e 10.
+chamados na Task 9. `Transaction.create(fromAccountId, toAccountId, type, amountCents)`
+(argumentos posicionais, atualizado pós-execução da Task 4) é usado com a
+mesma ordem e os mesmos nomes de campo nas Tasks 8, 9 e 10.
