@@ -27,7 +27,9 @@ describe('PrismaTransactionRepository', () => {
   })
 
   afterEach(async () => {
-    await prisma.transaction.deleteMany({ where: { fromAccountId } })
+    await prisma.transaction.deleteMany({
+      where: { OR: [{ fromAccountId }, { fromAccountId: toAccountId }] },
+    })
     await prisma.account.deleteMany({ where: { id: { in: [fromAccountId, toAccountId] } } })
     await prisma.user.deleteMany({ where: { id: { in: userIds } } })
   })
@@ -37,5 +39,28 @@ describe('PrismaTransactionRepository', () => {
     const saved = await prisma.$transaction((tx) => repository.create(transaction, tx))
     const found = await prisma.transaction.findUniqueOrThrow({ where: { id: saved.id } })
     expect(found.amountCents).toBe(1000)
+  })
+
+  it('encontra transações enviadas e recebidas por uma conta, mais recente primeiro', async () => {
+    const sent = Transaction.create(fromAccountId, toAccountId, 'PIX', 100)
+    const received = Transaction.create(toAccountId, fromAccountId, 'PIX', 200)
+    await prisma.$transaction((tx) => repository.create(sent, tx))
+    await prisma.$transaction((tx) => repository.create(received, tx))
+
+    const history = await repository.findByAccountId(fromAccountId)
+
+    expect(history).toHaveLength(2)
+    expect(history.map((entry) => entry.id).sort()).toEqual([sent.id, received.id].sort())
+  })
+
+  it('encontra os destinatários recentes de uma conta, sem repetir', async () => {
+    const first = Transaction.create(fromAccountId, toAccountId, 'PIX', 100)
+    await prisma.$transaction((tx) => repository.create(first, tx))
+    const second = Transaction.create(fromAccountId, toAccountId, 'PIX', 200)
+    await prisma.$transaction((tx) => repository.create(second, tx))
+
+    const recipients = await repository.findRecentRecipientIds(fromAccountId)
+
+    expect(recipients).toEqual([toAccountId])
   })
 })
