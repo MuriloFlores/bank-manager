@@ -31,4 +31,18 @@ export class PrismaUserRepository implements UserRepository {
       passwordHash: row.passwordHash,
     })
   }
+
+  async findByEmail(email: string): Promise<User | null> {
+    const row = await prisma.user.findUnique({ where: { email } })
+    if (!row) {
+      return null
+    }
+
+    return User.reconstitute({
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      passwordHash: row.passwordHash,
+    })
+  }
 }
