@@ -2,6 +2,16 @@ import type { TransactionType } from "~/generated/prisma/enums";
 import { Fee } from "../value_objects/fee";
 import { InvalidAmountError, SameAccountTransferError } from "../errors";
 
+interface ReconstituteTransactionProps {
+    id: string
+    fromAccountId: string
+    toAccountId: string
+    type: TransactionType
+    amountCents: number
+    feeCents: number
+    createdAt: Date
+}
+
 export class Transaction {
     readonly id: string
     readonly fromAccountId: string
@@ -42,5 +52,17 @@ export class Transaction {
         const createdAt = new Date()
 
         return new Transaction(id, fromAccountId, toAccountId, type, amountCents, feeCents, createdAt)
+    }
+
+    static reconstitute(props: ReconstituteTransactionProps): Transaction {
+        return new Transaction(
+            props.id,
+            props.fromAccountId,
+            props.toAccountId,
+            props.type,
+            props.amountCents,
+            props.feeCents,
+            props.createdAt,
+        )
     }
 }
