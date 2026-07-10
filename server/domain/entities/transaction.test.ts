@@ -30,4 +30,21 @@ describe('Transaction', () => {
   it('lança SameAccountTransferError ao transferir para a mesma conta', () => {
     expect(() => Transaction.create('acc-1', 'acc-1', 'PIX', 1000)).toThrow(SameAccountTransferError)
   })
+
+  it('reconstitute() recria uma transação a partir de dados persistidos, sem revalidar', () => {
+    const createdAt = new Date('2026-01-01T00:00:00.000Z')
+    const tx = Transaction.reconstitute({
+      id: 'tx-1',
+      fromAccountId: 'acc-1',
+      toAccountId: 'acc-2',
+      type: 'TED',
+      amountCents: 1000,
+      feeCents: 15,
+      createdAt,
+    })
+
+    expect(tx.id).toBe('tx-1')
+    expect(tx.feeCents).toBe(15)
+    expect(tx.createdAt).toBe(createdAt)
+  })
 })
