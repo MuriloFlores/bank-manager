@@ -1,21 +1,20 @@
-import type { UUID } from 'node:crypto'
 import { Email } from '../value_objects/email'
 import { Password } from '../value_objects/password'
 
 interface ReconstituteUserProps {
-  id: UUID
+  id: string
   name: string
   email: string
   passwordHash: string
 }
 
 export class User {
-  private readonly id: UUID
+  private readonly id: string
   private readonly name: string
   private readonly email: Email
   private readonly password: Password
 
-  private constructor(id: UUID, name: string, email: Email, password: Password) {
+  private constructor(id: string, name: string, email: Email, password: Password) {
     this.id = id
     this.name = name
     this.email = email
@@ -37,7 +36,7 @@ export class User {
     return new User(props.id, props.name, email, password)
   }
 
-  getId(): UUID {
+  getId(): string {
     return this.id
   }
 
